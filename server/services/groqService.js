@@ -5,6 +5,17 @@ dotenv.config({ path: '../.env' });
 
 const groq = new Groq({ apiKey: process.env.GROQ_API_KEY || '' });
 
+// Groq retires models regularly — when calls start failing with model_not_found
+// or model_decommissioned, check https://console.groq.com/docs/deprecations and
+// update the names here.
+//
+// TEXT_MODEL is a reasoning model: its hidden reasoning counts towards
+// max_tokens, so a tight limit yields an empty reply. Keep the effort low and
+// leave headroom in max_tokens.
+const TEXT_MODEL = { model: 'openai/gpt-oss-20b', reasoning_effort: 'low' };
+const VISION_MODEL = { model: 'qwen/qwen3.8-27b', reasoning_effort: 'none' };
+const SPEECH_MODEL = 'whisper-large-v3';
+
 /**
  * Strip Markdown code fences (```json ... ``` or ``` ... ```) that some
  * models wrap around JSON responses, so the payload can be JSON.parse'd.
@@ -42,7 +53,7 @@ ${resumeText.slice(0, 4000)}`;
 
   const completion = await groq.chat.completions.create({
     messages: [{ role: 'user', content: prompt }],
-    model: 'llama-3.1-8b-instant',
+    ...TEXT_MODEL,
     temperature: 0.3,
     response_format: { type: 'json_object' },
   });
@@ -78,7 +89,7 @@ export async function extractTextFromImage(base64Image, mimeType) {
         ],
       },
     ],
-    model: 'llama-3.2-11b-vision-preview',
+    ...VISION_MODEL,
     temperature: 0.1,
     max_tokens: 4000,
   });
@@ -139,7 +150,7 @@ Return ONLY a JSON object with a "questions" array of 6 strings. The very first 
 
     const completion = await groq.chat.completions.create({
       messages: [{ role: 'user', content: prompt }],
-      model: 'llama-3.1-8b-instant',
+      ...TEXT_MODEL,
       temperature: 0.7,
       response_format: { type: 'json_object' },
     });
@@ -214,9 +225,9 @@ Do NOT ask another question. Do NOT give long feedback. Just a quick transitiona
   try {
     const completion = await groq.chat.completions.create({
       messages: [{ role: 'user', content: prompt }],
-      model: 'llama-3.1-8b-instant', // fastest model for quick responses
+      ...TEXT_MODEL,
       temperature: 0.7,
-      max_tokens: 30, // keep it super short
+      max_tokens: 300, // reply length is set by the prompt; this leaves room for reasoning
     });
 
     let content = completion.choices[0]?.message?.content?.trim() || 'I see, great point.';
@@ -268,7 +279,7 @@ export async function analyseAnswer(transcript, snapshots = []) {
               ]
             }
           ],
-          model: 'llama-3.2-11b-vision-preview',
+          ...VISION_MODEL,
           temperature: 0.2,
           max_tokens: 100,
         });
@@ -333,9 +344,9 @@ ${transcript}`;
 
     const completion = await groq.chat.completions.create({
       messages: [{ role: 'user', content: prompt }],
-      model: 'llama-3.1-8b-instant',
+      ...TEXT_MODEL,
       temperature: 0.4,
-      max_tokens: 2000,
+      max_tokens: 4000,
       response_format: { type: 'json_object' },
     });
 
@@ -405,9 +416,9 @@ Provide a very brief 1-2 sentence hint or 2 short bullet points on what they sho
 
     const completion = await groq.chat.completions.create({
       messages: [{ role: 'user', content: prompt }],
-      model: 'llama-3.1-8b-instant',
+      ...TEXT_MODEL,
       temperature: 0.5,
-      max_tokens: 150,
+      max_tokens: 500,
     });
 
     return completion.choices[0]?.message?.content?.trim() || "Think about the STAR method: Situation, Task, Action, Result.";
@@ -440,9 +451,9 @@ Keep the question under 2 sentences. Do NOT praise them, just ask the follow-up 
 
     const completion = await groq.chat.completions.create({
       messages: [{ role: 'user', content: prompt }],
-      model: 'llama-3.1-8b-instant',
+      ...TEXT_MODEL,
       temperature: 0.7,
-      max_tokens: 150,
+      max_tokens: 500,
     });
 
     return completion.choices[0]?.message?.content?.trim() || "Can you elaborate more on your thought process there?";
@@ -463,7 +474,7 @@ export async function transcribeAudio(fileStream) {
 
   const transcription = await groq.audio.transcriptions.create({
     file: fileStream,
-    model: 'whisper-large-v3',
+    model: SPEECH_MODEL,
     response_format: 'json',
     language: 'en',
     temperature: 0.0,
